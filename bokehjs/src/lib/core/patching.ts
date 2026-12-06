@@ -1,15 +1,76 @@
-import type {Arrayable, Data, Dict} from "core/types"
+import type {Arrayable, Data, Dict, TypedArray} from "core/types"
 import {isTypedArray, isArray, isNumber} from "core/util/types"
 import type {NDArray} from "core/util/ndarray"
+import {Float64NDArray, is_NDArray} from "core/util/ndarray"
 import {dict} from "core/util/object"
 import {union} from "core/util/set"
 import type {Slice} from "core/util/slice"
 import * as typed_array from "core/util/typed_array"
 
+const {fround} = Math
+
+type Fits = (value: number) => boolean
+
+const fits_float64: Fits = () => true
+const fits_float32: Fits = (value) => fround(value) === value || isNaN(value)
+const fits_int32: Fits = (value) => (value | 0) === value
+const fits_uint32: Fits = (value) => (value >>> 0) === value
+const fits_int16: Fits = (value) => ((value << 16) >> 16) === value
+const fits_uint16: Fits = (value) => (value & 0xffff) === value
+const fits_int8: Fits = (value) => ((value << 24) >> 24) === value
+const fits_uint8: Fits = (value) => (value & 0xff) === value
+
+function fits_for(array: TypedArray): Fits {
+  if (array instanceof Float64Array) {
+    return fits_float64
+  } else if (array instanceof Float32Array) {
+    return fits_float32
+  } else if (array instanceof Int32Array) {
+    return fits_int32
+  } else if (array instanceof Uint32Array) {
+    return fits_uint32
+  } else if (array instanceof Int16Array) {
+    return fits_int16
+  } else if (array instanceof Uint16Array) {
+    return fits_uint16
+  } else if (array instanceof Int8Array) {
+    return fits_int8
+  } else {
+    return fits_uint8
+  }
+}
+
+// A typed array silently truncates or wraps numbers it can't hold (e.g. 22.5 or
+// NaN in an Int32Array), while Python promotes the column. Report whether any
+// streamed number would change, without allocating, as streams can be large.
+function needs_promotion(col: TypedArray, new_col: Arrayable): boolean {
+  if (col instanceof Float64Array || (isTypedArray(new_col) && new_col.constructor == col.constructor)) {
+    return false
+  }
+  const fits = fits_for(col)
+  for (let i = 0, n = new_col.length; i < n; i++) {
+    const value = new_col[i]
+    if (isNumber(value) && !fits(value)) {
+      return true
+    }
+  }
+  return false
+}
+
+function to_float64(array: Arrayable): Float64Array {
+  return is_NDArray(array) ? new Float64NDArray(array as Float64Array, array.shape) : new Float64Array(array)
+}
+
 // exported for testing
 export function stream_to_column<T>(col: T[], new_col: T[], rollover?: number): T[]
 export function stream_to_column(col: Arrayable, new_col: Arrayable, rollover?: number): Arrayable
 export function stream_to_column(col: Arrayable, new_col: Arrayable, rollover?: number): Arrayable {
+  if (isTypedArray(col) && needs_promotion(col, new_col)) {
+    col = to_float64(col)
+  } else if (isArray(col) && isTypedArray(new_col) && needs_promotion(new_col, col)) {
+    new_col = to_float64(new_col)
+  }
+
   if (isArray(col) && isArray(new_col)) {
     const result = col.concat(new_col)
 

@@ -386,5 +386,40 @@ describe("core/patching module", () => {
       const r = stream_to_column(a, new Float64NDArray([100, 200]))
       expect(r).to.be.equal(new Float64NDArray([1, 2, 3, 4, 5, 100, 200]))
     })
+
+    it("should promote Int32 to Float64 when streamed values don't fit", () => {
+      expect(stream_to_column(new Int32NDArray([20, 21, 22]), [22.5])).to.be.equal(new Float64NDArray([20, 21, 22, 22.5]))
+      expect(stream_to_column(new Int32NDArray([1, 2]), [NaN])).to.be.equal(new Float64NDArray([1, 2, NaN]))
+      expect(stream_to_column(new Int32NDArray([1, 2]), [Infinity])).to.be.equal(new Float64NDArray([1, 2, Infinity]))
+      expect(stream_to_column(new Int32NDArray([1, 2]), [2**31])).to.be.equal(new Float64NDArray([1, 2, 2**31]))
+      expect(stream_to_column(new Int32NDArray([1, 2]), new Float64NDArray([3.5]))).to.be.equal(new Float64NDArray([1, 2, 3.5]))
+    })
+
+    it("should promote smaller integer and Float32 arrays when streamed values don't fit", () => {
+      expect(stream_to_column(ndarray([1, 2], {dtype: "uint8"}), [256])).to.be.equal(new Float64NDArray([1, 2, 256]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "uint8"}), [-1])).to.be.equal(new Float64NDArray([1, 2, -1]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "int8"}), [128])).to.be.equal(new Float64NDArray([1, 2, 128]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "uint16"}), [65536])).to.be.equal(new Float64NDArray([1, 2, 65536]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "int16"}), [-32769])).to.be.equal(new Float64NDArray([1, 2, -32769]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "uint32"}), [-1])).to.be.equal(new Float64NDArray([1, 2, -1]))
+      expect(stream_to_column(new Float32NDArray([1, 2]), [0.1])).to.be.equal(new Float64NDArray([1, 2, 0.1]))
+    })
+
+    it("should keep the typed array when streamed values fit", () => {
+      expect(stream_to_column(new Int32NDArray([1, 2]), [3, -4, 2**31 - 1])).to.be.equal(new Int32NDArray([1, 2, 3, -4, 2**31 - 1]))
+      expect(stream_to_column(ndarray([1, 2], {dtype: "uint8"}), [0, 255])).to.be.equal(ndarray([1, 2, 0, 255], {dtype: "uint8"}))
+      expect(stream_to_column(new Float32NDArray([1, 2]), [0.5, NaN])).to.be.equal(new Float32NDArray([1, 2, 0.5, NaN]))
+      expect(stream_to_column(ndarray([1, 0], {dtype: "bool"}), [true, false])).to.be.equal(ndarray([1, 0, 1, 0], {dtype: "bool"}))
+    })
+
+    it("should promote typed arrays when streamed values don't fit, with rollover", () => {
+      // rollover equal to and longer than the column
+      expect(stream_to_column(new Int32NDArray([1, 2, 3]), [4.5], 3)).to.be.equal(new Float64NDArray([2, 3, 4.5]))
+      expect(stream_to_column(new Int32NDArray([1, 2, 3]), [4.5, 5.5], 4)).to.be.equal(new Float64NDArray([2, 3, 4.5, 5.5]))
+    })
+
+    it("should promote a typed stream to Float64 when an Array column doesn't fit it", () => {
+      expect(stream_to_column([1.5, 2], new Int32NDArray([3]))).to.be.equal(new Float64NDArray([1.5, 2, 3]))
+    })
   })
 })
